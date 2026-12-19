@@ -251,8 +251,8 @@ static USAGE: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None); // launche
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick }
-pub(crate) const OPTS: [(Opt, &str); 42] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoLang }
+pub(crate) const OPTS: [(Opt, &str); 43] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -295,6 +295,7 @@ pub(crate) const OPTS: [(Opt, &str); 42] = [
     (Opt::ShotUpload, "topbar-shot-upload.txt"),
     (Opt::ShotKey, "topbar-shot-key.txt"),
     (Opt::GroupClick, "topbar-group-click.txt"), // grouped button left-click: 0 default, 1 last active (minimize), 2 last active (cycle)
+    (Opt::NoLang, "topbar-no-lang.txt"), // 1: no input-language label (DEU, ENG...) in the system group; the layouts and their hotkeys stay
 ];
 
 thread_local! {
@@ -1656,6 +1657,7 @@ mod tests {
     #[test]
     fn single_layout_indicator_has_a_compact_slot() {
         use super::*;
+        set_opt(Opt::NoLang, 0); // these tests are about the label being there
         let saved = LANG_LABEL.replace("ENG".to_string());
         assert_eq!(lang_slot(), SYS_LANG);
         LANG_LABEL.set("中".to_string());
@@ -1671,6 +1673,7 @@ mod tests {
         if mac_dock() {
             return; // this PC runs the Oxid dock, which lays the group out by its symbols' ink (mac::status)
         }
+        set_opt(Opt::NoLang, 0);
         BAT.set((-1, false)); // a desktop: no battery in the group
         assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END);
         BAT.set((80, false));
