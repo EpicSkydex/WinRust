@@ -92,6 +92,11 @@ fn bars() -> Vec<(HWND, [i32; 4])> {
     BARS.with_borrow(|b| b.clone())
 }
 
+/// Whether `w` is the bar window of one of the other monitors.
+pub(super) fn is_bar(w: HWND) -> bool {
+    BARS.with_borrow(|b| b.iter().any(|&(h, _)| h == w))
+}
+
 fn rect([left, top, right, bottom]: [i32; 4]) -> RECT {
     RECT { left, top, right, bottom }
 }
@@ -260,6 +265,9 @@ pub(crate) unsafe fn sync() {
         }).collect();
         SetThreadDpiAwarenessContext(ctx);
         BARS.set(made);
+        for (w, _) in bars() {
+            crate::dnd::register(w, true);
+        }
     }
     for (w, m) in bars() {
         apply_opacity(w);
@@ -317,6 +325,7 @@ pub(crate) unsafe fn invalidate() {
 /// Removes the bars and gives their strips back.
 pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {
+        crate::dnd::unregister(w);
         DestroyWindow(w);
     }
     restore_work_areas();
@@ -506,6 +515,16 @@ unsafe fn hit(w: HWND, x: i32) -> i32 {
     }
     let list = shown(w);
     slots(r.right, &list, n_icons).iter().enumerate().find(|&(_, &(sx, sw))| x >= sx && x < sx + sw).map_or(NONE, |(idx, _)| list[idx] as i32)
+}
+
+/// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (dnd.rs).
+pub(super) unsafe fn button_at_cursor(hwnd: HWND) -> i32 {
+    at_monitor(hwnd, || {
+        let mut p = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut p);
+        ScreenToClient(hwnd, &mut p);
+        hit(hwnd, p.x)
+    })
 }
 
 unsafe fn paint(hwnd: HWND) {
@@ -712,10 +731,29 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let x = (lp & 0xffff) as i16 as i32;
+    if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { dnd::bar_press(msg == WM_LBUTTONDOWN); }
     // the pointer's x is in this bar's real pixels: the buttons are looked up at its monitor's own scale
     let over = || at_monitor(hwnd, || hit(hwnd, x));
     match msg {
         WM_PAINT => at_monitor(hwnd, || paint(hwnd)),
+        WM_DROPFILES => {
+            let hd = wp as HDROP;
+            let mut pt: POINT = zeroed();
+            // The point is in this bar's real pixels, but the shell's own verdict (DragQueryPoint's result) compares it with the
+            // client size at another scale: on a 175 % monitor every drop was called "outside". Judge it by the real client size.
+            DragQueryPoint(hd, &mut pt);
+            let (h, inside) = at_monitor(hwnd, || {
+                let mut r: RECT = zeroed();
+                GetClientRect(hwnd, &mut r);
+                (hit(hwnd, pt.x), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
+            });
+            // Only app buttons gain a drop handler here. Never pin a miss or a drop over this bar's tray.
+            let files = if inside && button_key(h).is_some() { pins::dropped_files(hd) } else { Vec::new() };
+            DragFinish(hd);
+            if !files.is_empty() {
+                in_system(|| pins::drop_files(hwnd, h, files));
+            }
+        }
         WM_ERASEBKGND => return 1,
         WM_MOUSEMOVE => {
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
