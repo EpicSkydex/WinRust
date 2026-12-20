@@ -381,7 +381,13 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32) {
     SelectObject(dc, of);
     DeleteObject(f_glyph);
 
-    let (left, right, mid) = (sc(52), w - sc(22), h / 2);
+    let f_num = CreateFontW(-sc(13), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
+    let of = SelectObject(dc, f_num);
+    text(dc, &format!("{}%", vol.min(100)), RECT { left: w - sc(62), top: 0, right: w - sc(16), bottom: h }, if muted { pal().dim } else { pal().text }, DT_RIGHT);
+    SelectObject(dc, of);
+    DeleteObject(f_num);
+
+    let (left, right, mid) = (sc(52), w - sc(68), h / 2);
     let th = sc(2).max(1);
     let track_h = 2 * th;
     let track_rc = RECT { left, top: mid - th, right, bottom: mid + th };
@@ -995,7 +1001,7 @@ pub(super) unsafe fn show_tip(s: String, cx: i32, buttons: bool) -> bool {
         shot::forget_notice();
         liquid::forget(tw);
         TIP_VOL_OSD.set(true);
-        let (w, h) = (sc(204), sc(52));
+        let (w, h) = (sc(250), sc(52));
         if mac() {
             SetWindowRgn(tw, null_mut(), 1);
         } else {
