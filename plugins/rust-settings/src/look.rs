@@ -35,6 +35,11 @@ pub(super) fn icon_row() -> Row {
     row(t!("Значки программ", "App icons", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标", es: "Iconos de las apps", de: "App-Symbole", fr: "Icônes des applications", tr: "Uygulama simgeleri", tw: "應用程式圖示", ko: "앱 아이콘"), value::<7>, 7)
 }
 
+/// How much moves in this window, under the app icons.
+pub(super) fn motion_row() -> Row {
+    shared::<{ Choice::SettingsMotion as usize }>()
+}
+
 /// The Taskbar page: a few rows a group, the rest is one click away in the bar's own window.
 pub(super) fn bar_rows() -> Vec<Row> {
     const ICON: usize = Choice::ExplorerIcon as usize;

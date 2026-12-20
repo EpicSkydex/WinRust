@@ -22,10 +22,12 @@ pub enum Choice {
     NoJoinCopies,
     /// 1: Alt+Esc in a full screen game leaves the bar away.
     NoAltEsc,
+    /// How much moves in Settings: see `MOTION_*`.
+    SettingsMotion,
 }
 use Choice::*;
 
-pub const ALL: [Choice; 8] = [ExplorerIcon, VolumeStyle, VolumePlace, SnipNames, NoShotNotice, CalendarJump, NoJoinCopies, NoAltEsc];
+pub const ALL: [Choice; 9] = [ExplorerIcon, VolumeStyle, VolumePlace, SnipNames, NoShotNotice, CalendarJump, NoJoinCopies, NoAltEsc, SettingsMotion];
 
 pub const ICON_CLASSIC: u8 = 0;
 pub const ICON_WINRUST: u8 = 1;
@@ -42,6 +44,12 @@ pub const PLACE_BOTTOM: u8 = 0;
 pub const PLACE_TOP: u8 = 1;
 pub const PLACE_CORNER: u8 = 2;
 
+/// Pages fade in, nothing else.
+pub const MOTION_CALM: u8 = 0;
+/// The icon of a page breaks apart as it opens and glues back on the way home.
+pub const MOTION_PLAYFUL: u8 = 1;
+pub const MOTION_OFF: u8 = 2;
+
 static VALUES: [CachedU8; ALL.len()] = [
     CachedU8::new("explorer-icon.txt", 0),
     CachedU8::new("volume-style.txt", 0),
@@ -51,6 +59,7 @@ static VALUES: [CachedU8; ALL.len()] = [
     CachedU8::new("calendar-jump.txt", 0),
     CachedU8::new("no-join-copies.txt", 0),
     CachedU8::new("no-alt-esc.txt", 0),
+    CachedU8::new("settings-motion.txt", 0),
 ];
 
 /// The number in a file of `n` values; anything else counts as untouched.
@@ -85,7 +94,7 @@ impl Choice {
     /// How many values there are.
     fn count(self) -> usize {
         match self {
-            ExplorerIcon | VolumePlace => 3,
+            ExplorerIcon | VolumePlace | SettingsMotion => 3,
             VolumeStyle => 5,
             _ => 2,
         }
@@ -123,6 +132,7 @@ impl Choice {
             NoShotNotice => crate::t!("Уведомление после снимка", "Notice after a screenshot", ja: "スクリーンショット後の通知", pt: "Aviso após a captura", zh: "截图后显示通知", es: "Aviso tras la captura", de: "Hinweis nach einem Screenshot", fr: "Notification après une capture", tr: "Ekran görüntüsünden sonra bildirim", tw: "擷取後顯示通知", ko: "스크린샷 후 알림"),
             CalendarJump => crate::t!("Плавная прокрутка календаря", "Smooth calendar scrolling", ja: "カレンダーの滑らかなスクロール", pt: "Rolagem suave do calendário", zh: "日历平滑滚动", es: "Desplazamiento suave del calendario", de: "Weiches Blättern im Kalender", fr: "Défilement fluide du calendrier", tr: "Takvimde yumuşak kaydırma", tw: "行事曆平滑捲動", ko: "달력 부드럽게 스크롤"),
             NoJoinCopies => crate::t!("Одна программа — один значок", "One icon per program", ja: "プログラムごとにアイコンは 1 つ", pt: "Um ícone por programa", zh: "每个程序一个图标", es: "Un icono por programa", de: "Jedes Programm nur einmal zeigen", fr: "Une seule icône par programme", tr: "Program başına tek simge", tw: "每個程式一個圖示", ko: "프로그램마다 아이콘 하나"),
+            SettingsMotion => crate::t!("Анимация в параметрах", "Motion in Settings", ja: "設定のアニメーション", pt: "Animações nas Configurações", zh: "设置中的动画", es: "Animaciones en Configuración", de: "Animationen in den Einstellungen", fr: "Animations des Paramètres", tr: "Ayarlar'da animasyon", tw: "設定中的動畫", ko: "설정의 애니메이션"),
             NoAltEsc => crate::t!("Alt+Esc показывает панель поверх игры", "Alt+Esc brings the bar up in a game", ja: "ゲーム中に Alt+Esc でバーを表示", pt: "Alt+Esc mostra a barra num jogo", zh: "游戏中按 Alt+Esc 显示任务栏", es: "Alt+Esc muestra la barra en un juego", de: "Alt+Esc holt die Leiste im Spiel hervor", fr: "Alt+Échap affiche la barre dans un jeu", tr: "Oyunda Alt+Esc çubuğu gösterir", tw: "遊戲中按 Alt+Esc 顯示工作列", ko: "게임에서 Alt+Esc로 작업 표시줄 표시"),
         }
     }
@@ -146,6 +156,11 @@ impl Choice {
                 crate::t!("Внизу по центру", "Bottom center", ja: "下中央", pt: "Embaixo, no centro", zh: "底部居中", es: "Abajo en el centro", de: "Unten in der Mitte", fr: "En bas au centre", tr: "Altta ortada", tw: "底部置中", ko: "아래 가운데"),
                 crate::t!("Вверху по центру", "Top center", ja: "上中央", pt: "Em cima, no centro", zh: "顶部居中", es: "Arriba en el centro", de: "Oben in der Mitte", fr: "En haut au centre", tr: "Üstte ortada", tw: "頂端置中", ko: "위 가운데"),
                 crate::t!("Внизу справа", "Bottom right", ja: "右下", pt: "Embaixo à direita", zh: "右下角", es: "Abajo a la derecha", de: "Unten rechts", fr: "En bas à droite", tr: "Sağ altta", tw: "右下角", ko: "오른쪽 아래"),
+            ],
+            SettingsMotion => vec![
+                crate::t!("Спокойно", "Calm", ja: "控えめ", pt: "Discretas", zh: "简洁", es: "Discretas", de: "Ruhig", fr: "Discrètes", tr: "Sakin", tw: "簡潔", ko: "차분하게"),
+                crate::t!("Живо", "Playful", ja: "にぎやか", pt: "Animadas", zh: "活泼", es: "Animadas", de: "Verspielt", fr: "Ludiques", tr: "Hareketli", tw: "活潑", ko: "생동감 있게"),
+                crate::t!("Выкл.", "Off", ja: "オフ", pt: "Desativadas", zh: "关闭", es: "Desactivadas", de: "Aus", fr: "Désactivées", tr: "Kapalı", tw: "關閉", ko: "끔"),
             ],
             _ => vec![],
         }

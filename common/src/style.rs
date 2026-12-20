@@ -38,7 +38,7 @@ pub const SHARED_FILES: &[&str] = &[
     "lang.txt", "glass.txt", "dock-apps.txt", "oxid-welcome.txt", "icons.txt",
     "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "ui-font.txt",
     "explorer-icon.txt", "volume-style.txt", "volume-place.txt", "snip-names.txt", "no-shot-notice.txt",
-    "calendar-jump.txt", "no-join-copies.txt", "no-alt-esc.txt",
+    "calendar-jump.txt", "no-join-copies.txt", "no-alt-esc.txt", "settings-motion.txt",
 ];
 
 /// %ProgramData%\WinRust, where shared look and bar settings live.

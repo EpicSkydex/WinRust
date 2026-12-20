@@ -124,7 +124,8 @@ pub(super) fn cal_turn(months: i32) {
     let (y, m) = CAL.get();
     let n = (y * 12 + m - 1 + months).clamp(1601 * 12, 9999 * 12 + 11); // the years Windows knows
     CAL.set((n.div_euclid(12), n.rem_euclid(12) + 1));
-    if !winrust_common::choices::Choice::CalendarJump.is_on() {
+    // (the tests glide whatever this machine chose)
+    if !cfg!(test) && !winrust_common::choices::Choice::CalendarJump.is_on() {
         return cal_rest();
     }
     let now = std::time::Instant::now();
