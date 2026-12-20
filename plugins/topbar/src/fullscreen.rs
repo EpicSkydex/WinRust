@@ -26,9 +26,9 @@ pub(super) fn left_by_key(left: u64, other_program_in_front: bool) -> bool {
     left != 0 && other_program_in_front
 }
 
-/// Whether such a key press still counts: not once the full screen window has kept the front for a while after it.
-pub(super) fn key_expired(left: u64, now: u64, fullscreen_in_front: bool) -> bool {
-    fullscreen_in_front && now.saturating_sub(left) > 5000
+/// Whether such a key press no longer counts: the full screen window has kept the front for a while after it, or is closed.
+pub(super) fn key_expired(left: u64, now: u64, front_or_closed: bool) -> bool {
+    front_or_closed && now.saturating_sub(left) > 5000
 }
 
 /// How long `fg` has held the front, when it is an ordinary shown window of another program than `w`.
@@ -123,7 +123,7 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     // while it comes back, and so does any Direct3D game Windows itself reports as fullscreen.
     // Not while the user has gone to another window with the keys, though: Windows goes on reporting some games for seconds.
     let game = FS_WND.get() as HWND;
-    if key_expired(FS_LEFT.get(), now_ms(), fg == game) {
+    if key_expired(FS_LEFT.get(), now_ms(), fg == game || IsWindow(game) == 0) {
         FS_LEFT.set(0);
     }
     let left = left_by_key(FS_LEFT.get(), !game.is_null() && front_of_another_program(game, fg).is_some());

@@ -164,7 +164,9 @@ pub(crate) unsafe fn clear(tag: &str) {
     });
     if !gone.is_empty() {
         gone.iter().for_each(|t| _ = DestroyWindow(t.hw));
-        windows_sys::Win32::Graphics::Dwm::DwmFlush(); // off the screen before anything is copied from it
+        for _ in 0..2 {
+            windows_sys::Win32::Graphics::Dwm::DwmFlush(); // off the screen before anything is copied from it: the frame without it may be the next but one
+        }
         place_all();
     }
 }
