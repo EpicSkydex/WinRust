@@ -867,13 +867,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
     // "Transparency effects" was switched somewhere: the bar and its panels turn solid or see-through
     if msg == WM_SETTINGCHANGE && wp == 0 && BAR.load(Relaxed) == hwnd as isize {
-        thread_local! { static SEEN: Cell<u8> = const { Cell::new(0) }; }
         i18n::style::reload();
-        let now = i18n::style::bar_opacity();
-        if SEEN.replace(now) != now {
-            relook(true);
-            second::invalidate();
-        }
+        follow_opacity();
     }
     if msg != 0 && msg == winrust_common::choices::open_msg() && BAR.load(Relaxed) == hwnd as isize {
         settings::bar_settings();
@@ -1088,6 +1083,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
             refresh_status();
+            follow_opacity(); // Windows' own message may not reach an elevated bar
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
             if widgets::poll() {

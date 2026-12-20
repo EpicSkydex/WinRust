@@ -444,6 +444,17 @@ pub(crate) unsafe fn relook(moved: bool) {
     InvalidateRect(bar, null(), 0);
 }
 
+/// The opacity changed outside of the bar's own settings ("Transparency effects"): the window is layered anew for it.
+pub(crate) unsafe fn follow_opacity() {
+    thread_local! { static SEEN: Cell<u8> = const { Cell::new(0) }; }
+    let now = i18n::style::bar_opacity();
+    let last = SEEN.replace(now);
+    if last != 0 && last != now {
+        relook(false);
+        second::invalidate();
+    }
+}
+
 /// Bar transparency. Below 100 % only the background fades: the bar is then drawn with per-pixel alpha (see `present`).
 pub(crate) unsafe fn apply_opacity(hwnd: HWND) {
     // a window of Liquid Glass shows its frames with UpdateLayeredWindow itself (liquid.rs)
