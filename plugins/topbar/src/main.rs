@@ -18,6 +18,7 @@ use std::{
 #[macro_use]
 extern crate winrust_common;
 use winrust_common as i18n;
+use winrust_common::choices::Choice;
 use winrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
@@ -864,6 +865,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if !popup.is_null() && IsWindowVisible(popup) != 0 { InvalidateRect(popup, null(), 0); }
         }
     }
+    // "Transparency effects" was switched somewhere: the bar and its panels turn solid or see-through
+    if msg == WM_SETTINGCHANGE && wp == 0 && BAR.load(Relaxed) == hwnd as isize {
+        thread_local! { static SEEN: Cell<u8> = const { Cell::new(0) }; }
+        i18n::style::reload();
+        let now = i18n::style::bar_opacity();
+        if SEEN.replace(now) != now {
+            relook(true);
+            second::invalidate();
+        }
+    }
+    if msg != 0 && msg == winrust_common::choices::open_msg() && BAR.load(Relaxed) == hwnd as isize {
+        settings::bar_settings();
+        return 0;
+    }
     // another program (Settings) changed the look: the bar moves, resizes and repaints at once
     if msg == i18n::style::msg() && BAR.load(Relaxed) == hwnd as isize {
         i18n::style::reload();
@@ -1027,7 +1042,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         NEXT_LANG => next_lang(hwnd, wp == 1),
         TILE_WINDOWS => tile_windows(),
-        ALT_ESC => FS_LEFT.set(now_ms()),
+        ALT_ESC if Choice::NoAltEsc.is_on() => FS_LEFT.set(now_ms()),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
         ALT_UP => alt_done(wp == 1),
         TOAST => {
@@ -1055,10 +1070,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         VOLKEY => {
             if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
-            KillTimer(hwnd, 2);
-            if show_tip(vol_tip(), tip_cx(&bar_layout(hwnd), VOL_I), false) {
-                SetTimer(hwnd, 6, 1200, None);
-            }
+            show_volume(hwnd);
             InvalidateRect(hwnd, null(), 0);
         }
         WM_DROPFILES => on_drop(hwnd, wp as HDROP),
@@ -1140,9 +1152,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MOUSEWHEEL => {
             add_volume(if (wp >> 16) as i16 > 0 { 2 } else { -2 }); // wheel anywhere on the bar = volume
             press(VOL_I); // the speaker flashes so it is clear what the wheel changed
-            KillTimer(hwnd, 2);
-            if !fly::any_open() && show_tip(vol_tip(), tip_cx(&bar_layout(hwnd), VOL_I), false) {
-                SetTimer(hwnd, 6, 1200, None); // and the level shows above it for a moment
+            if !fly::any_open() {
+                show_volume(hwnd); // and the level shows for a moment
             }
             InvalidateRect(hwnd, null(), 0);
         }
@@ -1410,6 +1421,8 @@ fn main() {
         ChangeWindowMessageFilterEx(hwnd, SH_MSG.get(), MSGFLT_ALLOW, null_mut());
         ChangeWindowMessageFilterEx(hwnd, CALLBACK, MSGFLT_ALLOW, null_mut());
         ChangeWindowMessageFilterEx(hwnd, TB_MSG.get(), MSGFLT_ALLOW, null_mut()); // explorer restarted (it runs unelevated)
+        ChangeWindowMessageFilterEx(hwnd, i18n::style::msg(), MSGFLT_ALLOW, null_mut()); // Settings runs unelevated too
+        ChangeWindowMessageFilterEx(hwnd, winrust_common::choices::open_msg(), MSGFLT_ALLOW, null_mut());
         drop_target::install(hwnd); // OLE drops: a file on an app's button opens with it; WM_DROPFILES stays as well
         ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, null_mut());
         let fc = wide("topbar_trayfly");

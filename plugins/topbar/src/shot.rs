@@ -339,6 +339,9 @@ unsafe fn notice(bar: HWND, path: &str, plain: String) {
         }
         return;
     }
+    if !winrust_common::choices::Choice::NoShotNotice.is_on() {
+        return; // the user turned the notice off: the picture is saved and copied all the same
+    }
     let size = std::fs::metadata(&file).map(|m| size_label(m.len())).unwrap_or_default();
     SHOTS.with_borrow_mut(|s| {
         s.insert(0, NoticeShot { path: file, time: now_hms(), size });

@@ -28,6 +28,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
+use winrust_common::choices::Choice;
 use winrust_common::style::{icon_face, on_accent, pal, rgb, ui_face};
 
 /// The file of the last saved region ("": clipboard only; None: it failed), for the bar's notice (taken by `clip_notice`).
@@ -212,9 +213,9 @@ unsafe fn run() {
     let bounds = Rect { left: 0, top: 0, right: w, bottom: h };
     let primary = Rect { left: -vx, top: -vy, right: -vx + GetSystemMetrics(SM_CXSCREEN), bottom: -vy + GetSystemMetrics(SM_CYSCREEN) }.clamp_to(bounds);
     let windows = collect_windows(vx, vy, bounds);
-    let top_bar = ui::top_bar_layout(primary, scale);
     let f_ico = CreateFontW(-((15.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(icon_face()).as_ptr());
     let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
+    let top_bar = ui::top_bar_layout(primary, |a| name_room(f_dim, top_item_meta(a).1, scale), scale);
 
     ST.set(Some(St {
         orig,
@@ -352,11 +353,40 @@ fn press_width_scale(anim: Option<(f32, f32, Instant)>) -> f32 {
     }
 }
 
-unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, f_ico: HFONT, st: BtnStyle, scale: f32) {
-    if let Some(c) = st.bg {
-        draw_rrect(dc, r, c, None, (8.0 * scale).round() as i32);
+/// What a button has written on it: its name without the key, "" while the buttons are icons alone (the default). The
+/// ones that close or take back stay icons.
+fn on_button(name: &str) -> &str {
+    if !Choice::SnipNames.is_on() || name.contains("Esc") || name.contains("Ctrl+Z") {
+        return "";
     }
-    draw_label(dc, r, glyph, f_ico, st.fg);
+    name.split(" (").next().unwrap_or(name)
+}
+
+/// How much wider `name` makes its button.
+unsafe fn name_room(font: HFONT, name: &str, scale: f32) -> i32 {
+    let name = on_button(name);
+    if name.is_empty() {
+        return 0;
+    }
+    let (dc, w) = (CreateCompatibleDC(null_mut()), super::wide(name));
+    let old = SelectObject(dc, font);
+    let mut size: SIZE = zeroed();
+    GetTextExtentPoint32W(dc, w.as_ptr(), w.len() as i32 - 1, &mut size);
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    size.cx + (8.0 * scale).round() as i32
+}
+
+unsafe fn draw_btn(dc: HDC, r: Rect, (glyph, name): (&str, &str), s: &St, st: BtnStyle) {
+    if let Some(c) = st.bg {
+        draw_rrect(dc, r, c, None, (8.0 * s.scale).round() as i32);
+    }
+    let room = name_room(s.f_dim, name, s.scale);
+    draw_label(dc, Rect { right: r.right - room, ..r }, glyph, s.f_ico, st.fg);
+    if room > 0 {
+        let left = r.right - room - (4.0 * s.scale).round() as i32;
+        draw_label(dc, Rect { left, right: r.right - (4.0 * s.scale).round() as i32, ..r }, on_button(name), s.f_dim, st.fg);
+    }
 }
 
 unsafe fn draw_label(dc: HDC, r: Rect, s: &str, font: HFONT, color: u32) {
@@ -370,6 +400,9 @@ unsafe fn draw_label(dc: HDC, r: Rect, s: &str, font: HFONT, color: u32) {
 
 /// The name of the button under the pointer, next to its bar.
 unsafe fn draw_name(dc: HDC, s: &St, item: Rect, bar: Rect, name: &str) {
+    if !on_button(name).is_empty() {
+        return; // it is on the button
+    }
     let (w, old) = (super::wide(name), SelectObject(dc, s.f_dim));
     let mut size: SIZE = zeroed();
     GetTextExtentPoint32W(dc, w.as_ptr(), w.len() as i32 - 1, &mut size);
@@ -496,7 +529,7 @@ fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
         return None;
     }
     let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, !s.strokes.is_empty(), s.scale);
+    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, !s.strokes.is_empty(), |a| unsafe { name_room(s.f_dim, sel_item_meta(a).1, s.scale) }, s.scale);
     let dy = if let Some(at) = s.sel_bar_at {
         let elapsed = at.elapsed().as_secs_f32() * 1000.0;
         let dist = (10.0 * s.scale).round() as i32;
@@ -580,7 +613,6 @@ unsafe fn paint(hw: HWND) {
                 draw_rrect_f(hdc, ui::lerp_rect(a, b, mode_t), pal.active, None, btn_rad);
             }
             for (act, r) in top_bar.items {
-                let (glyph, _) = top_item_meta(act);
                 let is_active = matches!(act, TopAction::Mode(m) if m == s.mode);
                 let is_hover = s.hover_top == Some(act);
                 let st = if is_active {
@@ -590,7 +622,7 @@ unsafe fn paint(hw: HWND) {
                 } else {
                     BtnStyle { fg: pal.text, bg: None }
                 };
-                draw_btn(hdc, r, glyph, s.f_ico, st, s.scale);
+                draw_btn(hdc, r, top_item_meta(act), s, st);
             }
             if let Some(ind) = ui::indicator_rect(mode_from.or(mode_to), mode_to, mode_t, press_width_scale(s.top_press_anim), s.scale) {
                 draw_rrect_f(hdc, ind, pal.accent, None, ind.h());
@@ -613,7 +645,6 @@ unsafe fn paint(hw: HWND) {
                 draw_rrect_f(hdc, ui::lerp_rect(tool_from.unwrap_or(b), b, tool_t), pal.active, None, btn_rad);
             }
             for &(act, r) in &sb.items {
-                let (glyph, _) = sel_item_meta(act);
                 let is_primary = act == SelAction::Copy;
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
                 let is_hover = s.hover_sel == Some(act);
@@ -626,7 +657,7 @@ unsafe fn paint(hw: HWND) {
                 } else {
                     BtnStyle { fg: pal.text, bg: None }
                 };
-                draw_btn(hdc, r, glyph, s.f_ico, st, s.scale);
+                draw_btn(hdc, r, sel_item_meta(act), s, st);
             }
             let ind_from = if s.tool_anim.is_some() { tool_from } else { tool_to };
             if let Some(ind) = ui::indicator_rect(ind_from, tool_to, tool_t, press_width_scale(s.sel_press_anim), s.scale) {
@@ -1023,7 +1054,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     && sel.h() >= 12
                 {
                     let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-                    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, !s.strokes.is_empty(), s.scale);
+                    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, !s.strokes.is_empty(), |a| name_room(s.f_dim, sel_item_meta(a).1, s.scale), s.scale);
                     let b = sb.bar;
                     dirty[1] = Some(RECT { left: b.left - pad, top: (b.top - sel_slide).max(0), right: b.right + pad, bottom: b.bottom + sel_slide });
                 }
