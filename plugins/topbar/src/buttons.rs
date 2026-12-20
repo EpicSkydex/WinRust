@@ -273,6 +273,7 @@ pub(super) fn refresh_status() {
     TICK.set(n + 1);
     rem::check(); // a reminder that fell due pops up
     unsafe {
+        toast::tick();
         shelf::update(); // the notch's clock and apps
         shelf::retop();
         let mut p: SYSTEM_POWER_STATUS = zeroed();

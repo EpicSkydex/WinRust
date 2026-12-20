@@ -175,29 +175,54 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
         for (i, d) in weekday_initials().iter().enumerate() {
             text(dc, d, rm(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78), pal().dim, DT_CENTER);
         }
-        let (first, dim) = cal_grid(y, m);
         let n = crate::rem::now();
         let picked = pick_day();
         SelectObject(dc, f_txt);
-        for d in 1..=dim {
-            let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
-            let cell = rm(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row);
-            let today = (n.0, n.1, n.2) == (y, m, d);
-            let round = sc(mz(18));
-            if today {
-                fill(dc, cell, pal().accent, round);
-            } else if picked == (y, m, d) {
-                fill(dc, cell, mix(pal().bg, pal().text, 0.14), round); // the day the reminders below are for
-            } else {
-                g(Act::CalDay(d), cell, pal().bg, mix(pal().bg, pal().text, 0.07), round);
+        // a month just turned to slides in, the one it takes the place of slides out
+        let (side, since) = CAL_SLIDE.get();
+        let t = (now_ms().saturating_sub(since) as f32 / 200.0).min(1.0);
+        let sliding = side != 0 && t < 1.0;
+        let way = mz(6 * 40);
+        let off = if sliding { sc((way as f32 * (1.0 - t).powi(3)) as i32) * side } else { 0 };
+        let saved = SaveDC(dc);
+        let grid = rm(0, 82, CAL_W, 324);
+        IntersectClipRect(dc, grid.left, grid.top, grid.right, grid.bottom);
+        let month = |y: i32, m: i32, dy: i32| {
+            let at = |i: i32| {
+                let c = cal_cell(i);
+                RECT { top: c.top + dy, bottom: c.bottom + dy, ..c }
+            };
+            let (first, dim) = cal_grid(y, m);
+            for (i, s, d) in near_days(y, m) {
+                g(Act::CalNear(s, d), at(i), pal().bg, mix(pal().bg, pal().text, 0.07), sc(mz(18)));
+                text(dc, &d.to_string(), at(i), mix(pal().dim, pal().bg, 0.35), DT_CENTER);
             }
-            text(dc, &d.to_string(), cell, if today { pal().bg } else { pal().text }, DT_CENTER);
-            if !crate::rem::on_day((y, m, d)).is_empty() {
-                let (cx, by) = ((cell.left + cell.right) / 2, cell.bottom - sc(mz(7))); // a dot: something is set for this day
-                let dot = sc(mz(2));
-                fill(dc, RECT { left: cx - dot, top: by, right: cx + dot, bottom: by + 2 * dot }, if today { pal().bg } else { pal().accent }, 2 * dot);
+            for d in 1..=dim {
+                let cell = at(first + d - 1);
+                let today = (n.0, n.1, n.2) == (y, m, d);
+                let round = sc(mz(18));
+                if today {
+                    fill(dc, cell, pal().accent, round);
+                } else if picked == (y, m, d) {
+                    fill(dc, cell, mix(pal().bg, pal().text, 0.14), round); // the day the reminders below are for
+                } else {
+                    g(Act::CalDay(d), cell, pal().bg, mix(pal().bg, pal().text, 0.07), round);
+                }
+                text(dc, &d.to_string(), cell, if today { pal().bg } else { pal().text }, DT_CENTER);
+                if !crate::rem::on_day((y, m, d)).is_empty() {
+                    let (cx, by) = ((cell.left + cell.right) / 2, cell.bottom - sc(mz(7))); // a dot: something is set for this day
+                    let dot = sc(mz(2));
+                    fill(dc, RECT { left: cx - dot, top: by, right: cx + dot, bottom: by + 2 * dot }, if today { pal().bg } else { pal().accent }, 2 * dot);
+                }
             }
+        };
+        if sliding {
+            BUSY.set(true); // the next frame
+            let k = y * 12 + m - 1 - side;
+            month(k.div_euclid(12), k.rem_euclid(12) + 1, off - sc(way) * side);
         }
+        month(y, m, off);
+        RestoreDC(dc, saved);
         if CAL_MINI.get() {
             return; // the month alone, from the island's date
         }
@@ -205,22 +230,30 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
         fill(dc, r(16, CAL_H - 2, w - 16, CAL_H - 1), pal().line, 0);
         SelectObject(dc, f_semi);
         let rems = crate::rem::on_day(picked);
-        text(dc, &format!("{} · {} {}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒"), picked.2, month_title(picked.0, picked.1)), r(20, CAL_H + 6, w - 20, CAL_H + 34), pal().text, DT_LEFT);
+        text(dc, &format!("{} · {} {}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", de: "Erinnerungen", fr: "Rappels", tr: "Anımsatıcılar", tw: "提醒", ko: "미리 알림"), picked.2, month_title(picked.0, picked.1)), r(20, CAL_H + 6, w - 20, CAL_H + 34), pal().text, DT_LEFT);
         let (inp, add) = (rem_input(w), rem_add(w));
-        fill(dc, inp, mix(card, pal().text, 0.06), sc(10));
-        SelectObject(dc, f_small);
-        let typed = REM_TEXT.with_borrow(|t| t.clone());
-        let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
-        if typed.is_empty() {
-            text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车"), inner, pal().dim, DT_LEFT);
-        } else {
-            text(dc, &format!("{typed}|"), inner, pal().text, DT_LEFT);
+        // a text box as Windows draws them: it lights up under the pointer, and a line in the accent colour marks the caret's
+        let focus = REM_FOCUS.get();
+        fill(dc, inp, mix(card, pal().text, if focus { 0.03 } else if hot(Act::RemField) { 0.1 } else { 0.06 }), sc(10));
+        fill(dc, RECT { top: inp.bottom - sc(if focus { 2 } else { 1 }), left: inp.left + sc(4), right: inp.right - sc(4), ..inp }, if focus { pal().accent } else { mix(card, pal().text, 0.3) }, 0);
+        let field = rem_font();
+        SelectObject(dc, field);
+        let typed = QUERY.with_borrow(|t| t.clone());
+        let inner = rem_text(w);
+        let empty = if focus { !ime::paint_caret(dc, &typed, inner, CARET_ON.get()) } else { typed.is_empty() };
+        if empty {
+            let inner = RECT { left: inner.left + if focus { sc(4) } else { 0 }, ..inner };
+            text(dc, t!("Напр. 15:30 позвонить", "e.g. 15:30 call mum", ja: "例: 15:30 電話", pt: "ex.: 15:30 ligar", zh: "例如 15:30 打电话", es: "p. ej. 15:30 llamar a mamá", de: "z. B. 15:30 Mama anrufen", fr: "ex. 15:30 appeler maman", tr: "örn. 15:30 annemi ara", tw: "例如 15:30 打電話", ko: "예: 15:30 전화하기"), inner, pal().dim, DT_LEFT);
+        } else if !focus {
+            text(dc, &typed, inner, pal().text, DT_LEFT);
         }
+        SelectObject(dc, f_small);
+        DeleteObject(field);
         fill(dc, add, pal().accent, sc(10)); // g() only paints while hovered, so the button itself is drawn first
         g(Act::RemAdd, add, pal().accent, mix(pal().accent, pal().text, 0.25), sc(10));
-        text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加"), add, pal().bg, DT_CENTER);
+        text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Añadir", de: "Hinzufügen", fr: "Ajouter", tr: "Ekle", tw: "新增", ko: "추가"), add, pal().bg, DT_CENTER);
         if REM_PAST.get() {
-            text(dc, t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间"), r(20, CAL_H + 74, w - 20, CAL_H + 100), WARN, DT_LEFT);
+            text(dc, t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间", es: "Esa hora ya ha pasado: elige una posterior", de: "Diese Uhrzeit ist schon vorbei", fr: "Cette heure est déjà passée", tr: "Bu saat geçti: daha sonrasını seç", tw: "該時間已過：請選擇之後的時間", ko: "이미 지난 시간입니다"), r(20, CAL_H + 74, w - 20, CAL_H + 100), WARN, DT_LEFT);
         }
         for (i, rm) in rems.iter().take(REM_ROWS).enumerate() {
             let top = CAL_H + 74 + 30 * i as i32;

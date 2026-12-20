@@ -30,7 +30,7 @@ use windows_sys::Win32::{
 };
 use winrust_common::style::{icon_face, on_accent, pal, rgb, ui_face};
 
-/// The file of the last saved region ("": clipboard only), for the bar's notice (taken by `clip_notice`).
+/// The file of the last saved region ("": clipboard only; None: it failed), for the bar's notice (taken by `clip_notice`).
 pub static DONE: Mutex<Option<String>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -708,6 +708,14 @@ unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     (lines == h).then_some((px, w, h))
 }
 
+/// Tells the bar what became of the picture: its file ("": clipboard only), or that it could not be kept.
+unsafe fn done(path: Option<String>) {
+    if let Ok(mut d) = DONE.lock() {
+        *d = path;
+    }
+    PostMessageW(super::BAR.load(Relaxed) as HWND, super::SNIP, 2, 0);
+}
+
 enum CompleteKind {
     Copy,
     Save,
@@ -723,20 +731,10 @@ unsafe fn complete(hw: HWND, kind: CompleteKind) {
     DestroyWindow(hw); // dismiss the dimmed overlay immediately before disk I/O or editor launch
     match kind {
         CompleteKind::Copy => {
-            if super::copy_bitmap(piece) {
-                if let Ok(mut d) = DONE.lock() {
-                    *d = Some(String::new());
-                }
-                PostMessageW(super::BAR.load(Relaxed) as HWND, super::SNIP, 2, 0);
-            }
+            done(super::copy_bitmap(piece).then(String::new));
         }
         CompleteKind::Save => {
-            if let Some(path) = super::save_bitmap(piece, &app) {
-                if let Ok(mut d) = DONE.lock() {
-                    *d = Some(path);
-                }
-                PostMessageW(super::BAR.load(Relaxed) as HWND, super::SNIP, 2, 0);
-            }
+            done(super::save_bitmap(piece, &app));
         }
         CompleteKind::Edit => {
             if let Some(path) = super::save_bitmap(piece, &app)
@@ -1227,6 +1225,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             ReleaseCapture();
             let mut changed = false;
             let mut start_anim = false;
+            let mut picked = false;
             ST.with_borrow_mut(|slot| {
                 let Some(s) = slot.as_mut() else { return };
                 if s.top_pressed {
@@ -1258,7 +1257,13 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                     changed = true;
                 }
+                picked = s.sel.is_some();
             });
+            // like Windows: what was picked is taken as the button comes up, and the notice leads on to marking it up
+            if picked && super::opt(super::Opt::ShotMarkup) == 0 {
+                complete(hw, CompleteKind::Save);
+                return 0;
+            }
             if start_anim {
                 SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
             }
