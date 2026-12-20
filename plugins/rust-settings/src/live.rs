@@ -17,7 +17,7 @@ const SPEEDS: [u32; 6] = [50, 75, 100, 125, 150, 200];
 const EXTS: [&str; 4] = ["mp4", "m4v", "mov", "wmv"];
 pub const FILTER: &str = "Video\0*.mp4;*.m4v;*.mov;*.wmv";
 
-thread_local! { static SCREEN: Cell<usize> = const { Cell::new(0) } } // 0 = every display, n = the n-th
+thread_local! { static SCREEN: Cell<usize> = const { Cell::new(1) } } // n = the n-th display (the first to begin with), 0 = all
 
 #[derive(Clone)]
 pub struct Video {
@@ -322,11 +322,31 @@ pub(super) fn change(op: Op) {
     let _ = live.save();
 }
 
+/// The displays by number and size (the main one marked), then all of them; and the one the rows act on.
+pub fn screen_choices() -> (Vec<String>, Option<usize>) {
+    let shown = displays();
+    let word = t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이");
+    let main = t!("основной", "main", ja: "メイン", pt: "principal", zh: "主", es: "principal", de: "Hauptbildschirm", fr: "principal", tr: "ana", tw: "主要", ko: "주");
+    let mut list: Vec<String> = shown.iter().enumerate().map(|(i, d)| {
+        let (l, t, r, b) = d.rect;
+        format!("{word} {} — {} × {}{}", i + 1, r - l, b - t, if (l, t) == (0, 0) { format!(" ({main})") } else { String::new() })
+    }).collect();
+    list.push(t!("Все экраны", "All displays", ja: "すべてのディスプレイ", pt: "Todas as telas", zh: "所有显示器", es: "Todas las pantallas", de: "Alle Bildschirme", fr: "Tous les écrans", tr: "Tüm ekranlar", tw: "所有顯示器", ko: "모든 디스플레이").into());
+    let cur = match SCREEN.get() {
+        0 => shown.len(),
+        n => (n - 1).min(shown.len()),
+    };
+    (list, Some(cur))
+}
+
+/// Entry `i` of `screen_choices`.
+pub fn pick_screen(i: usize) {
+    SCREEN.set(if i >= displays().len() { 0 } else { i + 1 });
+}
+
 fn screen_text() -> String {
-    match SCREEN.get() {
-        0 => t!("Все", "All", ja: "すべて", pt: "Todas", zh: "全部", es: "Todas", de: "Alle", fr: "Tous", tr: "Tümü", tw: "全部", ko: "모두").into(),
-        n => n.to_string(),
-    }
+    let (mut list, cur) = screen_choices();
+    cur.filter(|&i| i < list.len()).map(|i| list.swap_remove(i)).unwrap_or_default()
 }
 fn volume_text() -> String { format!("{}%", Live::load().volume) }
 fn speed_text() -> String { format!("{}%", Live::load().speed) }
@@ -432,6 +452,18 @@ mod tests {
         project("", "p.jpg", "T"); // a preset, not a wallpaper
         assert!(super::project(&dir).is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_first_display_comes_first_and_all_of_them_is_a_choice() {
+        let n = super::displays().len();
+        assert_eq!(super::screen_choices(), (super::screen_choices().0, Some(0))); // not every display unasked
+        let (list, _) = super::screen_choices();
+        assert_eq!(list.len(), n + 1);
+        super::pick_screen(n); // the last entry: all
+        assert_eq!((super::SCREEN.get(), super::screen_choices().1), (0, Some(n)));
+        super::pick_screen(0);
+        assert_eq!(super::SCREEN.get(), 1);
     }
 
     #[test]
