@@ -232,6 +232,7 @@ const LANG_READY: u32 = WM_APP + 21; // a lang worker has a new label
 const TILE_WINDOWS: u32 = WM_APP + 19; // posted by the keyboard hook: Ctrl+Alt+T
 const VOLKEY: u32 = WM_APP + 14; // posted by the keyboard hook: a volume key (wp 0 up, 1 down, 2 mute)
 const WIN_V: u32 = WM_APP + 18; // posted by the keyboard hook: Win+V with no explorer (our clipboard history, #171)
+const ALT_ESC: u32 = WM_APP + 60; // posted by the keyboard hook: Alt+Esc, which takes the user out of a full screen window
 const WIN_ARROW: u32 = WM_APP + 26; // posted by the keyboard hook: Win+arrow with no explorer (wp 0 left, 1 right, 2 up, 3 down; lp 1 = Shift)
 const WIN_MIN: u32 = WM_APP + 25; // posted by the keyboard hook with no explorer: wp 0 Win+M, 1 Win+Shift+M, 2 Win+Home
 const WIN_EMOJI: u32 = WM_APP + 23; // not 22: that is START_CHANGED // posted by the keyboard hook: Win+. / Win+; with no explorer (#581)
@@ -523,7 +524,7 @@ thread_local! { static SLIDE: RefCell<Vec<(DragButton, f32)>> = const { RefCell:
 
 
 thread_local! {
-    static FS_LEFT: Cell<u64> = const { Cell::new(0) }; // when Alt+Tab last picked another window than the fullscreen one
+    static FS_LEFT: Cell<u64> = const { Cell::new(0) }; // when Alt+Tab last picked another window than the fullscreen one, or Alt+Esc was pressed; 0 = back in it
 }
 
 
@@ -1024,6 +1025,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         NEXT_LANG => next_lang(hwnd, wp == 1),
         TILE_WINDOWS => tile_windows(),
+        ALT_ESC => FS_LEFT.set(now_ms()),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
         ALT_UP => alt_done(wp == 1),
         TOAST => {
@@ -2193,6 +2195,17 @@ mod announce_tests {
         assert!(!left_for_real(true, true, 100)); // the front changed just now: give it a moment
         assert!(!left_for_real(false, true, 5000)); // still shown: a mode switch, wait it out
         assert!(!left_for_real(true, false, 5000)); // no other program's window in front (none, or its own)
+    }
+
+    #[test]
+    fn alt_esc_leaves_a_game_that_stays_on_screen() {
+        use super::{key_expired, left_by_key};
+        assert!(left_by_key(1000, true)); // another program in front: no waiting, even seconds after the key
+        assert!(!left_by_key(1000, false)); // the game itself, or nothing yet
+        assert!(!left_by_key(0, true)); // no key: a mode switch, wait it out
+        assert!(key_expired(1000, 6001, true)); // nothing to switch to: the game kept the front
+        assert!(!key_expired(1000, 3000, true)); // slow to let go
+        assert!(!key_expired(1000, 60_000, false)); // still away from it
     }
 
     #[test]
