@@ -191,6 +191,7 @@ const WIFI_CHANGED: u32 = WM_APP + 2;
 const BRIGHTNESS_CHANGED: u32 = WM_APP + 3;
 const RADIOS_CHANGED: u32 = WM_APP + 4;
 const BT_CHANGED: u32 = WM_APP + 5;
+const CAL_FRAME: u32 = WM_APP + 6; // the next frame of the month on its way
 static BT_NOTE: Mutex<Option<String>> = Mutex::new(None);
 static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
 /// The names apps go by in the Start menu, once load_apps has read it: by exe path and by store app id (both lower case).
@@ -225,7 +226,11 @@ thread_local! {
     static CAL: Cell<(i32, i32)> = const { Cell::new((2026, 1)) };
     static SELDAY: Cell<(i32, i32, i32)> = const { Cell::new((0, 0, 0)) }; // the day clicked in the month; 0 = today
     static REM_FOCUS: Cell<bool> = const { Cell::new(false) }; // the reminder field has the caret; its text is QUERY, as Start's search
-    static CAL_SLIDE: Cell<(i32, u64)> = const { Cell::new((0, 0)) }; // the month slides in: from below (1) or above (-1), since when
+    static CAL_POS: Cell<f64> = const { Cell::new(0.0) }; // the week at the top of the month grid, on its way to the shown month's first
+    static CAL_AT: Cell<Option<std::time::Instant>> = const { Cell::new(None) }; // the last frame on that way; None: it has arrived
+    static CAL_WAS: Cell<((i32, i32), Option<std::time::Instant>)> = const { Cell::new(((0, 0), None)) }; // the month shown before, and when it gave way
+    static CAL_ASKED: Cell<bool> = const { Cell::new(false) }; // a CAL_FRAME is on its way already: two would halve the pace
+    static CAL_PART: Cell<bool> = const { Cell::new(false) }; // only the month grid is painted: a frame of its way
     static CAL_WHEEL: Cell<i32> = const { Cell::new(0) }; // wheel movement not yet a whole notch (touchpads send small steps)
     static REM_PAST: Cell<bool> = const { Cell::new(false) }; // the last Add was refused: that time has passed
     static NETS: RefCell<Vec<Net>> = const { RefCell::new(Vec::new()) };
@@ -1172,7 +1177,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         }
         SELDAY.set((0, 0, 0)); // each opening starts on today
         REM_FOCUS.set(false);
-        CAL_SLIDE.set((0, 0));
+        cal_rest();
         CAL_WHEEL.set(0);
         REM_PAST.set(false);
         match k {
@@ -2311,6 +2316,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             InvalidateRect(hw, null(), 0);
         }
         WM_PAINT => paint(hw, k),
+        CAL_FRAME => {
+            CAL_ASKED.set(false);
+            windows_sys::Win32::Graphics::Dwm::DwmFlush(); // the screen's own pace, not a timer's
+            InvalidateRect(hw, &cal_area(), 0);
+        }
         WM_ERASEBKGND => return 1,
         WM_APP_ICON => {
             if !ICON_WAIT.replace(true) {
@@ -3009,9 +3019,11 @@ mod tests {
             let start = CAL.get();
             proc(hw, WM_MOUSEWHEEL, ((-120i16 as u16 as usize) << 16) as WPARAM, 0);
             assert_eq!(CAL.get().0 * 12 + CAL.get().1, start.0 * 12 + start.1 + 1, "down: the next month");
-            CAL_SLIDE.set((1, now_ms() - 60));
+            let target = CAL_POS.get();
+            assert!(CAL_AT.get().is_some(), "it moves there");
+            CAL_POS.set(target + 1.4);
             snap("cal-2-sliding.png");
-            CAL_SLIDE.set((0, 0));
+            cal_rest();
             let (rc, _) = rects(Kind::Cal).into_iter().find(|(_, a)| *a == Act::CalDay(17)).unwrap();
             let click = |rc: RECT| proc(hw, WM_LBUTTONDOWN, 1, ((((rc.top + rc.bottom) / 2) << 16) | ((rc.left + rc.right) / 2)) as LPARAM);
             click(rc);

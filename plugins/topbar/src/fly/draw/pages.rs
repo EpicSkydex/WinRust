@@ -159,70 +159,92 @@ pub(super) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
         text(dc, "\u{E713}", gear, if hg { pal().accent } else { pal().text }, DT_CENTER);
 }
 
+/// The month's six weeks, or the seven in sight while they glide to another month. All numbers are drawn in one go: one by
+/// one they took most of a frame.
+unsafe fn paint_weeks(dc: HDC, g: &dyn Fn(Act, RECT, u32, u32, i32), picked: (i32, i32, i32)) {
+    let (p, (y, m)) = (pal(), CAL.get());
+    let n = crate::rem::now();
+    let left = cal_step();
+    let area = cal_area();
+    let off = (left * sc(mz(40)) as f64).round() as i32;
+    // the new month's days light up while the old one's go grey
+    let (was, since) = CAL_WAS.get();
+    let lit = since.map_or(1.0, |t| (t.elapsed().as_secs_f32() / 0.18).min(1.0));
+    let moving = left != 0.0 || lit < 1.0;
+    let grey = mix(p.dim, p.bg, 0.35);
+    let top = top_week((y, m));
+    // the rows in sight, counted from the month's first week
+    let from = -(left.ceil() as i32) - 1;
+    let rows = if left == 0.0 { 0..6 } else { from..from + 9 };
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
+    let mut numbers = Vec::with_capacity(63);
+    for i in rows.flat_map(|r| r * 7..r * 7 + 7) {
+        let (col, row) = (i.rem_euclid(7), i.div_euclid(7));
+        let c = rm(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row);
+        let cell = RECT { top: c.top + off, bottom: c.bottom + off, ..c };
+        if cell.bottom <= area.top || cell.top >= area.bottom {
+            continue;
+        }
+        let date = day_date(week_day(top) + i);
+        let mine = (date.0, date.1) == (y, m);
+        let (round, today) = (sc(mz(18)), (n.0, n.1, n.2) == date);
+        if today {
+            fill(dc, cell, p.accent, round);
+        } else if picked == date {
+            fill(dc, cell, mix(p.bg, p.text, 0.14), round); // the day the reminders below are for
+        } else if !moving {
+            let a = if mine { Act::CalDay(date.2) } else { Act::CalNear(if i < 7 { -1 } else { 1 }, date.2) };
+            g(a, cell, p.bg, mix(p.bg, p.text, 0.07), round);
+        }
+        let light = if mine { lit } else if (date.0, date.1) == was { 1.0 - lit } else { 0.0 };
+        numbers.push((date.2.to_string(), cell, if today { p.bg } else { mix(grey, p.text, light) }));
+        if !crate::rem::on_day(date).is_empty() {
+            let (cx, by) = ((cell.left + cell.right) / 2, cell.bottom - sc(mz(7))); // a dot: something is set for this day
+            let dot = sc(mz(2));
+            fill(dc, RECT { left: cx - dot, top: by, right: cx + dot, bottom: by + 2 * dot }, if today { p.bg } else { p.accent }, 2 * dot);
+        }
+    }
+    let px = sc(mz(13));
+    let draws: Vec<_> = numbers.iter().map(|(s, r, c)| (s.as_str(), *r, px, *c)).collect();
+    // on glass every letter needs its alpha, which the batch does not write
+    if style().glass() || !winrust_common::dwrite::draw_text_batch(dc, area, ui_face(), 400, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX, &draws) {
+        numbers.iter().for_each(|(s, r, c)| text(dc, s, *r, *c, DT_CENTER));
+    }
+    RestoreDC(dc, saved);
+    if moving {
+        CAL_AT.set(CAL_AT.get().or(Some(std::time::Instant::now())));
+        if style().glass() {
+            BUSY.set(true); // the glass is made anew whole, at the timer's pace
+        }
+    }
+}
+
 pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_title: HFONT, f_semi: HFONT, f_gs: HFONT, f_label: HFONT) {
     let card = card();
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
         let (y, m) = CAL.get();
-        SelectObject(dc, f_title);
-        // the month is laid out for CAL_W and zoomed by rm()/mz(): larger in the island's month alone
-        text(dc, &month_title(y, m), rm(16, 10, CAL_W - 100, 42), pal().text, DT_LEFT);
-        SelectObject(dc, f_glyph);
-        text(dc, "\u{E70E}", rm(CAL_W - 84, 10, CAL_W - 52, 42), pal().text, DT_CENTER);
-        text(dc, "\u{E70D}", rm(CAL_W - 48, 10, CAL_W - 16, 42), pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        for (i, d) in weekday_initials().iter().enumerate() {
-            text(dc, d, rm(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78), pal().dim, DT_CENTER);
+        let part = CAL_PART.get();
+        if !part {
+            SelectObject(dc, f_title);
+            // the month is laid out for CAL_W and zoomed by rm()/mz(): larger in the island's month alone
+            text(dc, &month_title(y, m), rm(16, 10, CAL_W - 100, 42), pal().text, DT_LEFT);
+            SelectObject(dc, f_glyph);
+            text(dc, "\u{E70E}", rm(CAL_W - 84, 10, CAL_W - 52, 42), pal().text, DT_CENTER);
+            text(dc, "\u{E70D}", rm(CAL_W - 48, 10, CAL_W - 16, 42), pal().text, DT_CENTER);
+            SelectObject(dc, f_small);
+            for (i, d) in weekday_initials().iter().enumerate() {
+                text(dc, d, rm(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78), pal().dim, DT_CENTER);
+            }
         }
-        let n = crate::rem::now();
         let picked = pick_day();
         SelectObject(dc, f_txt);
-        // a month just turned to slides in, the one it takes the place of slides out
-        let (side, since) = CAL_SLIDE.get();
-        let t = (now_ms().saturating_sub(since) as f32 / 200.0).min(1.0);
-        let sliding = side != 0 && t < 1.0;
-        let way = mz(6 * 40);
-        let off = if sliding { sc((way as f32 * (1.0 - t).powi(3)) as i32) * side } else { 0 };
-        let saved = SaveDC(dc);
-        let grid = rm(0, 82, CAL_W, 324);
-        IntersectClipRect(dc, grid.left, grid.top, grid.right, grid.bottom);
-        let month = |y: i32, m: i32, dy: i32| {
-            let at = |i: i32| {
-                let c = cal_cell(i);
-                RECT { top: c.top + dy, bottom: c.bottom + dy, ..c }
-            };
-            let (first, dim) = cal_grid(y, m);
-            for (i, s, d) in near_days(y, m) {
-                g(Act::CalNear(s, d), at(i), pal().bg, mix(pal().bg, pal().text, 0.07), sc(mz(18)));
-                text(dc, &d.to_string(), at(i), mix(pal().dim, pal().bg, 0.35), DT_CENTER);
-            }
-            for d in 1..=dim {
-                let cell = at(first + d - 1);
-                let today = (n.0, n.1, n.2) == (y, m, d);
-                let round = sc(mz(18));
-                if today {
-                    fill(dc, cell, pal().accent, round);
-                } else if picked == (y, m, d) {
-                    fill(dc, cell, mix(pal().bg, pal().text, 0.14), round); // the day the reminders below are for
-                } else {
-                    g(Act::CalDay(d), cell, pal().bg, mix(pal().bg, pal().text, 0.07), round);
-                }
-                text(dc, &d.to_string(), cell, if today { pal().bg } else { pal().text }, DT_CENTER);
-                if !crate::rem::on_day((y, m, d)).is_empty() {
-                    let (cx, by) = ((cell.left + cell.right) / 2, cell.bottom - sc(mz(7))); // a dot: something is set for this day
-                    let dot = sc(mz(2));
-                    fill(dc, RECT { left: cx - dot, top: by, right: cx + dot, bottom: by + 2 * dot }, if today { pal().bg } else { pal().accent }, 2 * dot);
-                }
-            }
-        };
-        if sliding {
-            BUSY.set(true); // the next frame
-            let k = y * 12 + m - 1 - side;
-            month(k.div_euclid(12), k.rem_euclid(12) + 1, off - sc(way) * side);
+        paint_weeks(dc, &g, picked);
+        if part {
+            return;
         }
-        month(y, m, off);
-        RestoreDC(dc, saved);
         if CAL_MINI.get() {
             return; // the month alone, from the island's date
         }
