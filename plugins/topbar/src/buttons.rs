@@ -87,7 +87,11 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
             let mine: Vec<usize> = (0..p.len()).filter(|&i| !p[i].file_manager && !p[i].target.is_empty() && p[i].target == exe).collect();
             let id = unsafe { win_meta(w).0 };
             if mine.is_empty() {
-                return (0..p.len()).find(|&i| !p[i].file_manager && pin_of_other_exe(&p[i].target, &p[i].args, &p[i].aumid, &exe, &id));
+                let find = |of: &dyn Fn(&Pin) -> bool| (0..p.len()).find(|&i| !p[i].file_manager && of(&p[i]));
+                return find(&|p| pin_of_other_exe(&p.target, &p.args, &p.aumid, &exe, &id)).or_else(|| {
+                    // two different app ids are two apps, whatever their files say
+                    find(&|p| (id.is_empty() || p.aumid.is_empty()) && pin_of_a_copy(&p.target, &exe, |f| unsafe { mac::app_name(f) }))
+                });
             }
             let keys: Vec<pinmatch::PinKey> = mine.iter().map(|&i| (i, p[i].aumid.as_str())).collect();
             pinmatch::pick_pin(&keys, &mut claimed, &id)
