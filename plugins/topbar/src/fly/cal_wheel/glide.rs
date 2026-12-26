@@ -1,6 +1,7 @@
 //! The month's weeks glide to the month turned to, however it was turned: the wheel, the arrows, the keys, Today or a
 //! grey day of the month before or after. More turns while they move only move the goal, so nothing jumps or starts
-//! over. With Windows' "Animation effects" off the month is there at once.
+//! over. With Windows' "Animation effects" off, or "Months glide in the calendar" (`Opt::CalJump`), the month is there
+//! at once.
 
 use super::*;
 use std::time::Instant;
@@ -33,7 +34,7 @@ pub(in crate::fly) fn step() -> Glide {
     let to = top_week(month) as f64;
     let (pos, now) = (POS.get(), Instant::now());
     let old = SHOWN.replace(month);
-    if pos.is_nan() || !winrust_common::motion::enabled() {
+    if pos.is_nan() || !winrust_common::motion::enabled() || crate::opt(Opt::CalJump) != 0 {
         POS.set(to);
         AT.set(None);
         WAS.set(((0, 0), None));
